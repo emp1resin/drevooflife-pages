@@ -32,7 +32,8 @@ dlg.addEventListener('click',e=>{if(e.target===dlg||e.target.closest('[data-clos
 function help(){
   modal('Как смотреть древо',`<div class="prose">
   <h3>Начните с имени</h3><p>Нажмите на карточку, чтобы прочесть историю и увидеть родителей, братьев, сестёр и детей. Стрелка под карточкой открывает следующее поколение.</p>
-  <h3>Перейдите к своей семье</h3><p>Нажмите «Ветви семьи» и выберите фамилию. Для поиска подойдёт часть имени или год. ${privateKey?'Нажмите «Найти себя», и в карточках появится степень родства с вами. Семейная ссылка открывает полное древо. Передавайте её только родным.':'Здесь показаны только ушедшие поколения. Все родственники и выбор себя доступны по семейной ссылке.'}</p>
+  <h3>Перейдите к своей семье</h3><p>Нажмите «Ветви семьи» и выберите фамилию. Для поиска подойдёт часть имени или год. Нажмите «Найти себя», и в карточках появится степень родства с вами.</p>
+  <h3>Как отправить древо родным</h3><p>Нажмите «Скопировать ссылку» внизу схемы и вставьте её в личное сообщение. По ней видны все поколения, включая детей. Передавайте ссылку только родным.</p>
   <h3>Если имена мелкие</h3><p>Вернитесь к выбранному человеку кнопкой с прицелом. Масштаб меняют кнопки плюс и минус. Схему можно передвинуть пальцем или мышью. С клавиатуры используйте стрелки.</p>
   <h3>Линии на схеме</h3><p>Горизонтальная черта соединяет супругов. Линии вниз ведут к детям. Пунктир отмечает особые или ещё не подтверждённые связи. Родство смотрите в карточке.</p>
   <h3>Вспомнили подробность?</h3><p>На странице «Вопросы» выберите семью и скопируйте вопрос. Отправьте ответ составителю древа в личном сообщении. Сайт не записывает ваши ответы.</p></div>`)
@@ -44,7 +45,7 @@ const session=(k,value)=>{try{
   if(value===undefined)return sessionStorage.getItem(k)
   if(value===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,value)
 }catch{}}
-let privateKey='',data,index,me='',destroy=()=>{},accessError=''
+let privateKey='',data,index,me='',destroy=()=>{}
 function localLink(url){
   if(!privateKey)return url
   const [base,hash]=url.split('#')
@@ -69,56 +70,25 @@ async function openFamily(key){
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},unlock,bytes.slice(12))
   return JSON.parse(new TextDecoder().decode(plain))
 }
-async function loadBook(){
-  const params=new URLSearchParams(location.hash.slice(1))
-  const key=params.get('k')||session(sessionKey)
-  privateKey=''
-  if(key||params.has('k')){
-    try{
-      const book=await openFamily(key)
-      privateKey=key;session(sessionKey,key)
-      return book
-    }catch{
-      session(sessionKey,null)
-      accessError='Семейная ссылка не открылась. Сейчас видны только ушедшие поколения.'
-    }
-  }
-  const resp=await fetch('./family.json')
-  if(!resp.ok)throw Error('load')
-  return await resp.json()
+function showCover(failed){
+  root.innerHTML=`<article class="cover"><img src="oak.svg" width="70" height="70" alt="">
+    <h1>Семейное древо</h1>
+    <p role="status">${failed?'Не удалось открыть древо. Проверьте подключение и откройте ссылку из сообщения целиком.':'Откройте ссылку, которую вам прислали родные. Если она обрезалась, попросите переслать её целиком.'}</p>
+    ${failed?'<button class="primary" id="retry">Повторить</button>':''}</article>`
+  if(failed)$('retry').onclick=()=>location.reload()
 }
-function familyEntry(pick=false,query=''){
-  const n=data.persons.length,total=document.body.dataset.total
-  modal(pick?'Как найти себя':'Открыть полное древо',
-    `<p>В открытой версии показаны только ушедшие поколения (${n} из ${total} карточек). Чтобы найти себя и живых родственников, откройте ссылку из семейного чата или вставьте её сюда целиком.</p>
-    <label for="familyLink">Семейная ссылка</label>
-    <input id="familyLink" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте ссылку" aria-describedby="unlockError">
-    <p id="unlockError" role="alert"></p>
-    <button class="primary" id="unlockButton">${pick?'Перейти к поиску себя':'Открыть полное древо'}</button>
-    <p>Если ссылки нет, попросите её у родных. Она даёт доступ ко всем карточкам, включая детские.</p>`,'access')
-  const input=$('familyLink'),btn=$('unlockButton'),err=$('unlockError')
-  input.onkeydown=e=>{if(e.key==='Enter')btn.click()}
-  btn.onclick=async()=>{
-    btn.disabled=true;err.textContent=''
-    try{
-      const url=new URL(input.value.trim())
-      const key=new URLSearchParams(url.hash.slice(1)).get('k')
-      if(!key||url.origin!==location.origin||!url.pathname.startsWith(new URL('./',location.href).pathname))throw Error()
-      const next=await openFamily(key)
-      if(!dlg.open||!btn.isConnected)return
-      privateKey=key;session(sessionKey,key);accessError=''
-      const params=new URLSearchParams(location.hash.slice(1))
-      params.set('k',key)
-      history.replaceState(null,'','#'+params)
-      data=next;index=buildFamilyIndex(data)
-      me=person(session(meKey))?.id||''
-      input.value='';dlg.close();setup()
-      if(pick||query)picker(pick,query)
-      else if(!dlg.open)say('Открыто полное древо. Карточек — '+data.persons.length)
-    }catch{
-      err.textContent='Не удалось открыть древо. Проверьте подключение и скопируйте всю семейную ссылку вместе с частью после #.'
-      input.focus()
-    }finally{btn.disabled=false}
+async function copyTree(){
+  // Ссылка всегда ведёт ко всему древу без личного выбора или фильтров.
+  const url=new URL(localLink('./'),location.href).href
+  try{
+    await navigator.clipboard.writeText(url)
+    say('Ссылка скопирована. Передавайте её только родным.')
+  }catch{
+    modal('Ссылка на древо','<p>Скопируйте адрес целиком и отправьте его родным.</p><textarea aria-label="Ссылка на древо" readonly rows="4" spellcheck="false"></textarea>')
+    const field=dlg.querySelector('textarea')
+    field.value=url;field.select()
+    field.onclick=()=>field.select()
+    dlg.addEventListener('close',()=>{field.value=''},{once:true})
   }
 }
 
@@ -164,7 +134,7 @@ function card(id,back=false){
  modal('О человеке',`${trail.length>1?`<button class="plain" id="prev">${icon('back')}${html(person(trail.at(-2)).name)}</button>`:''}
  <div class="personTitle ${a.gender==='f'?'woman':''}"><span class="seal">${html(initials(a))}</span><div><h3>${html(a.name)}</h3><p>${html(fullDates(a))}</p></div></div>
  ${r?`<details class="relation"><summary>${html(r.label)}</summary><p>${html(r.explanation)} ${html(r.note)}</p><p>${r.path.map(s=>html(person(s.id)?.name)).join(' → ')}</p></details>`:''}
- <div class="actions">${link(id)}${privateKey&&!a.isDeceased&&!a.isPlaceholder&&id!==me?`<button class="quiet" data-me="${id}">Это я</button>`:''}</div>
+ <div class="actions">${link(id)}${!a.isPlaceholder&&id!==me?`<button class="quiet" data-me="${id}">Это я</button>`:''}</div>
  ${a.biography?`<p class="bio">${html(a.biography)}</p>`:''}
  ${sources?`<details class="sources"><summary>Источники</summary>${sources}</details>`:''}
  ${index.adjacency.get(id).some(e=>e.uncertain)?'<p>Некоторые связи ещё проверяются. В списке ниже приведены установленные родственники.</p>':''}
@@ -179,16 +149,9 @@ function searchPeopleView(parent,pick=false,query=''){
  const input=parent.querySelector('input'),filter=parent.querySelector('select')
  input.value=query
  const found=parent.querySelector('.found')
- if(!privateKey){
-   const entry=document.createElement('button')
-   entry.className='plain unlock-link'
-   entry.textContent='Ищете себя или живых родственников? Открыть полное древо'
-   entry.onclick=()=>familyEntry(false,input.value)
-   found.after(entry)
- }
  function draw(){
-  const list=searchPeople(index,input.value).filter(p=>(!pick||(!p.isPlaceholder&&!p.isDeceased))&&(!filter.value||p.branch===filter.value||p.branchIds?.includes(filter.value)))
-  found.textContent=list.length?(privateKey?'Найдено записей — ':'В открытой версии найдено — ')+list.length:privateKey?'Ничего не найдено. Попробуйте часть фамилии или другую ветвь.':'В открытой версии совпадений нет. Здесь видны только ушедшие поколения.'
+  const list=searchPeople(index,input.value).filter(p=>(!pick||!p.isPlaceholder)&&(!filter.value||p.branch===filter.value||p.branchIds?.includes(filter.value)))
+  found.textContent=list.length?'Найдено записей — '+list.length:'Ничего не найдено. Попробуйте часть фамилии или другую ветвь.'
   const repeats=new Set(list.filter((a,i)=>a.name===list[i+1]?.name).map(a=>a.name))
   parent.querySelector('.list').innerHTML=list.map(a=>row(a,pick?'me':'card',pick||repeats.has(a.name)?parents(a.id).map(i=>person(i).name).join(', '):'')).join('')
  }
@@ -255,16 +218,12 @@ const meKey=sessionKey+':who'
 function setup(){
   destroy()
   syncLinks()
-  $('edition').textContent=privateKey?'Все карточки · '+data.persons.length:'Открыто '+data.persons.length+' из '+document.body.dataset.total
-  $('limited').hidden=!!privateKey
-  const route=new URLSearchParams(location.hash.slice(1))
-  const requested=route.get('card')||route.get('person')
-  if(!privateKey)$('accessNotice').textContent=accessError||(requested&&!person(requested)?'Этой карточки нет в открытой версии.':'Видны только ушедшие поколения.')
+  $('edition').textContent='Карточек в древе · '+data.persons.length
   $('identify').querySelector('span').textContent=me?'Моя линия':'Найти себя'
-  $('identify').onclick=privateKey?self:()=>familyEntry(true)
+  $('identify').onclick=self
   document.querySelectorAll('.tools button').forEach(b=>b.disabled=false)
   if(page==='index'){
-    destroy=mountTree({root,data,index,person,relatives,parents,children,siblings,card,modal,me,icon,html,label,years,initials,help,self,say,kin,link,share:privateKey})
+    destroy=mountTree({root,data,index,person,relatives,parents,children,siblings,card,modal,me,icon,html,label,years,initials,help,self,say,kin,link,copyTree,share:privateKey})
   }else if(page==='people'){
     root.innerHTML=`<article class="reader">${head('Люди в древе')}<div id="directory"></div></article>`
     searchPeopleView($('directory'))
@@ -272,14 +231,25 @@ function setup(){
   else stories()
 }
 async function start(){
-  document.querySelectorAll('.tools button').forEach(b=>b.disabled=true)
-  data=await loadBook()
+  const params=new URLSearchParams(location.hash.slice(1))
+  const key=params.has('k')?params.get('k'):session(sessionKey)
+  window.addEventListener('hashchange',()=>{
+    const k=new URLSearchParams(location.hash.slice(1)).get('k')
+    if(!privateKey||(k!==null&&k!==privateKey)){location.reload();return}
+    dlg.close()
+    if(page==='index')setup()
+  })
+  if(!key)return showCover(params.has('k'))
+  try{data=await openFamily(key)}catch{return showCover(true)}
+  privateKey=key
+  session(sessionKey,key)
+  if(!params.has('k')){params.set('k',key);history.replaceState(null,'','#'+params)}
   index=buildFamilyIndex(data)
-  me=privateKey?person(session(meKey))?.id||'':''
+  me=person(session(meKey))?.id||''
+  document.querySelector('.mast').hidden=false
   $('find').onclick=()=>picker()
   document.addEventListener('click',e=>{
     if(e.target.closest('.skip')){e.preventDefault();root.focus();return}
-    if(e.target.closest('[data-unlock]')){familyEntry();return}
     const a=e.target.closest('[data-card]')
     if(a){card(a.dataset.card);return}
     const picked=e.target.closest('[data-me]')
@@ -296,14 +266,6 @@ async function start(){
     const jump=e.target.closest('[data-jump]')
     if(jump&&page==='index'){dlg.close();if(new URL(jump.href).href===location.href)setup()}
   })
-  window.addEventListener('hashchange',async()=>{
-    dlg.close()
-    const k=new URLSearchParams(location.hash.slice(1)).get('k')
-    if(k&&k!==privateKey){location.reload();return}
-    if(page==='index'||!privateKey)setup()
-  })
   setup()
 }
-start().catch(()=>{
- root.innerHTML='<p class="wait">Не удалось загрузить семейный архив. <a href="./">Открыть заново</a></p>'
-})
+start().catch(()=>showCover(true))

@@ -4,9 +4,11 @@ export function mountTree(ctx) {
   const p = new URLSearchParams(location.hash.slice(1))
   const branches = {root:'Гонины',paternal:'Ахунзяновы',anna:'Раинцевы',marina:'Шахтовы',anastasia:'Владимировы',maria:'Афанасьевы'}
   const focusIds={root:'p0003',paternal:'paternal-grandfather',anna:'p0008',marina:'p0109',anastasia:'p0301',maria:'p0394'}
-  let branch = Object.hasOwn(branches,p.get('branch')) ? p.get('branch') : 'root'
-  let active = person(p.get('person'))?.id || person(focusIds[branch])?.id || data.persons[0].id
-  let mode = ['near','branch','all','up','down','mother','father','direct'].includes(p.get('mode'))? p.get('mode'):'near'
+  const home=!p.has('person')&&!p.has('branch')&&!p.has('mode')
+  const anchor=home?person('p0340'):null
+  let branch = anchor?anchor.branch:Object.hasOwn(branches,p.get('branch')) ? p.get('branch') : 'root'
+  let active = anchor?.id || person(p.get('person'))?.id || person(focusIds[branch])?.id || data.persons[0].id
+  let mode = home?'all':['near','branch','all','up','down','mother','father','direct'].includes(p.get('mode'))? p.get('mode'):'near'
   if (mode==='branch' && branch==='root') mode='near'
   if(!['near','branch','all'].includes(mode)&&!me) mode='near'
   let scale=1, tx=0, ty=0, width, height, layout, vw, vh
@@ -46,7 +48,7 @@ export function mountTree(ctx) {
   root.innerHTML=`<section class="atlas" aria-label="Семейное древо">
     <div class="topbar">
       <button id="branch" class="paper" aria-haspopup="dialog">${icon('tree')}<span>Ветви семьи</span>${icon('down')}</button>
-      <div id="view" aria-label="Показать на схеме"><button data-mode="near">Близкие</button><button data-mode="branch">Ветвь</button><button data-mode="all">${ctx.share?'Всё древо':'Все '+data.persons.length}</button></div>
+      <div id="view" aria-label="Показать на схеме"><button data-mode="near">Близкие</button><button data-mode="branch">Ветвь</button><button data-mode="all">Всё древо</button></div>
       <button class="paper" id="how" aria-label="Как смотреть">${icon('help')}<span>Как смотреть</span></button>
     </div>
     <div class="frame"><div id="camera" tabindex="0" aria-label="Нажмите на имя. Для перемещения используйте стрелки, для масштаба плюс и минус.">
@@ -54,7 +56,7 @@ export function mountTree(ctx) {
     <div class="bottom">
       <div class="paper zoom"><button id="minus" aria-label="Уменьшить">${icon('minus')}</button><button id="size" title="Обычный размер" aria-label="Вернуть масштаб 100 процентов">100%</button><button id="plus" aria-label="Увеличить">${icon('plus')}</button><button id="fit" title="Показать целиком" aria-label="Показать целиком">${icon('fit')}</button></div>
       <button class="paper" id="center" aria-label="К выбранному">${icon('target')}<span>К выбранному</span></button>
-      <button class="paper" id="line">${icon('line')}Моя линия</button>
+      <button class="paper" id="shareTree" aria-label="Скопировать ссылку" title="Скопировать ссылку на всё древо">${icon('copy')}<span>Скопировать ссылку</span><span class="shortCopy">Ссылка</span></button>
     </div>
     </section>`
   const camera=$('camera'), world=$('world')
@@ -65,13 +67,13 @@ export function mountTree(ctx) {
   }
   const choose=(m,id=active,b=branch)=>{
     const hash=new URLSearchParams({person:id,branch:b,mode:m})
-    if(ctx.share)hash.set('k',ctx.share)
+    hash.set('k',ctx.share)
     if(location.hash==='#'+hash) {document.querySelector('dialog').close();draw();return}
     location.hash=hash
   }
   $('branch').onclick=branchMenu
   $('how').onclick=help
-  $('line').onclick=self
+  $('shareTree').onclick=ctx.copyTree
   $('view').onclick=e=>{
     const v=e.target.closest('button')?.dataset.mode
     if(!v)return
@@ -85,6 +87,69 @@ export function mountTree(ctx) {
     const side=e.target.closest('[data-scope]')?.dataset.scope
     if(side && me)choose(side,me)
   },{signal:listeners.signal})
+  // Выделяем каждой семье место для её потомков. При нескольких родительских
+  // семьях выбираем одну для раскладки, сохраняя все связи при рисовании.
+  function wholeFamily(levels,compare,gap,step){
+    const units=[],byId=new Map(),pos=new Map()
+    const rows=[...levels].sort((a,b)=>a[0]-b[0])
+    for(const [row,[,ids]] of rows.entries()){
+      for(const id of ids.sort(compare)){
+        if(byId.has(id))continue
+        const pair=new Set([id])
+        for(const who of pair)for(const partner of other(who))if(ranks.get(who)===ranks.get(partner))pair.add(partner)
+        const members=[...pair].sort((a,b)=>other(b).length-other(a).length||(person(a).gender==='m'?0:1)-(person(b).gender==='m'?0:1)||compare(a,b))
+        if(members.length===3)[members[0],members[1]]=[members[1],members[0]]
+        const group={row,members,children:[],size:members.length}
+        members.forEach(i=>byId.set(i,group))
+        units.push(group)
+      }
+    }
+    const roots=[]
+    for(const group of units){
+      const ids=group.members.flatMap(parents)
+      const candidates=[...new Set(ids.map(i=>byId.get(i)))].filter(g=>g&&g.row<group.row)
+      const preferred=candidates.find(g=>g.members.filter(i=>ids.includes(i)).length===2)||candidates[0]
+      if(preferred)preferred.children.push(group)
+      else roots.push(group)
+    }
+    for(const group of [...units].reverse()){
+      group.total=group.children.reduce((sum,c)=>sum+c.size,0)
+      group.size=Math.max(group.size,group.total)
+    }
+    const pitch=width+gap
+    const span=roots.reduce((n,g)=>n+g.size,0)*pitch-gap
+    function place(group,left){
+      const {members,row,children,size,total}=group
+      let x=left+(size-total)*pitch/2
+      for(const child of children){
+        place(child,x)
+        x+=child.size*pitch
+      }
+      const center=left+size*pitch/2
+      const start=center-(members.length-1)*pitch/2
+      members.forEach((id,i)=>pos.set(id,{x:start+i*pitch-width/2,y:row*step}))
+    }
+    let left=-(span+gap)/2
+    for(const g of roots){place(g,left);left+=g.size*pitch}
+    // Над выбранной парой выравниваем родителей, если для них есть место.
+    const group=byId.get(active)
+    const middle=g=>g.members.reduce((n,id)=>n+pos.get(id).x+width/2,0)/g.members.length
+    const focus=middle(group)
+    const up=parents(active).map(id=>byId.get(id))
+    const above=up.length===2&&up[0]===up[1]?up[0]:null
+    if(above){
+      const prev=middle(above)
+      let min=-span/2+above.members.length*pitch/2-gap/2,max=-min
+      for(const g of units)if(g.row===above.row&&g!==above){
+        const x=middle(g),apart=(g.members.length+above.members.length)*pitch/2
+        if(x<prev)min=Math.max(min,x+apart)
+        else max=Math.min(max,x-apart)
+      }
+      const shift=Math.min(max,Math.max(min,focus))-prev
+      for(const id of above.members)pos.get(id).x+=shift
+    }
+    return {pos,span,high:(rows.length-1)*step+height,step,focus:group.members.length<=2?focus:pos.get(active).x+width/2}
+  }
   function graph(ids){
     const small=vw<620
     const base=nearHome()
@@ -95,6 +160,7 @@ export function mountTree(ctx) {
     const pos=new Map()
     const compare=(i,j)=>(person(i).birthDate||'9999').localeCompare(person(j).birthDate||'9999') || i.localeCompare(j)
     for(const id of ids){const rank=ranks.get(id);if(!levels.has(rank))levels.set(rank,[]);levels.get(rank).push(id)}
+    if(mode==='all')return wholeFamily(levels,compare,gap,step)
     let rowIndex=0, maxWidth=0
     for(const [rank,row] of [...levels].sort((a,b)=>a[0]-b[0])){
       const groups=[], todo=new Set(row.sort(compare))
@@ -186,7 +252,7 @@ export function mountTree(ctx) {
       const role=me?kin(id).label:''
       const date=years(a)
       const expand=children(id).some(x=>!pos.has(x))&&mode==='near'
-      cards+=`<div class="leaf ${a.gender==='f'?'woman':''} ${active===id?'active':''} ${stack?'narrow':''} ${height<146?'short':''}" style="width:${width}px;height:${height}px;left:${q.x}px;top:${q.y}px">
+      cards+=`<div class="leaf ${a.gender==='f'?'woman':''} ${active===id?'active':''} ${names.family.length>13||names.given.length>10?'longName':''} ${stack?'narrow':''} ${height<146?'short':''}" style="width:${width}px;height:${height}px;left:${q.x}px;top:${q.y}px">
         <button class="sheet" data-card="${html(id)}" aria-label="Открыть карточку. ${html(a.name)} ${date} ${html(role)}">
         <span class="seal" aria-hidden="true">${html(initials(a))}</span>
         <span class="given">${html(names.given)}</span>
@@ -201,11 +267,9 @@ export function mountTree(ctx) {
     camera.setAttribute('aria-label',titleNow()+'. Перемещение стрелками, масштаб кнопками плюс и минус.')
     document.querySelectorAll('[data-mode]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode)))
     $('branch').querySelector('span').textContent=mode==='branch'?branches[branch]:'Ветви семьи'
-    $('line').classList.toggle('chosen',!['near','branch','all'].includes(mode))
-    $('line').hidden=!ctx.share || !!me
-    if(ids.length===1 && ['father','mother','up','down'].includes(mode))say('В этой линии пока нет других открытых записей.')
+    if(ids.length===1 && ['father','mother','up','down'].includes(mode))say('В этой линии пока нет других записей.')
     scale=base?Math.min(1,(vw-9)/span,(vh-23)/high):1
-    center(false)
+    center(mode==='all')
   }
   function transform(){
     const limX=layout.span*scale/2, margin=Math.min(80,width*scale*.5)
@@ -222,6 +286,11 @@ export function mountTree(ctx) {
     tx=vw/2;ty=vh/2-(layout.high*scale)/2-10
     if(layout.span*scale>vw-5 && !(mode==='near'&&q.x*scale>=-vw/2&&(q.x+width)*scale<=vw/2)) tx-=scale*(q.x+width/2)
     if(layout.high*scale>vh-5)ty=vh/2-scale*(q.y+height/2)
+    if(mode==='all'){
+      if(reset)scale=Math.min(1,(vh-30)/(layout.step+height))
+      tx=vw/2-scale*layout.focus
+      ty=vh/2-scale*(q.y+height/2+(parents(active).length?-1:1)*layout.step/2)
+    }
     if(layout.base&&vw>900)ty-=Math.min(32,Math.max(0,(vh-layout.high-100)*.22))
     transform()
   }
