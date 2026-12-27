@@ -46,7 +46,7 @@ export function mountTree(ctx) {
   root.innerHTML=`<section class="atlas" aria-label="Семейное древо">
     <div class="topbar">
       <button id="branch" class="paper" aria-haspopup="dialog">${icon('tree')}<span>Ветви семьи</span>${icon('down')}</button>
-      <div id="view" aria-label="Показать на схеме"><button data-mode="near">Близкие</button><button data-mode="branch">Ветвь</button><button data-mode="all">Всё древо</button></div>
+      <div id="view" aria-label="Показать на схеме"><button data-mode="near">Близкие</button><button data-mode="branch">Ветвь</button><button data-mode="all">${ctx.share?'Всё древо':'Все '+data.persons.length}</button></div>
       <button class="paper" id="how" aria-label="Как смотреть">${icon('help')}<span>Как смотреть</span></button>
     </div>
     <div class="frame"><div id="camera" tabindex="0" aria-label="Нажмите на имя. Для перемещения используйте стрелки, для масштаба плюс и минус.">
@@ -89,7 +89,7 @@ export function mountTree(ctx) {
     const small=vw<620
     const base=nearHome()
     const stack=base && vw<770
-    width=stack ? Math.min(196,Math.floor((vw-37)/2)) : small ? 170 : base ? Math.min(222,Math.floor((vw-92)/4)) : 212
+    width=stack ? Math.min(196,Math.floor((vw-37)/2)) : small ? Math.min(175,Math.floor((vw-38)/2)) : base ? Math.min(222,Math.floor((vw-92)/4)) : 212
     height=stack?Math.min(144,Math.max(114,Math.floor((vh-107)/3))) : base? Math.min(186,Math.max(134,Math.floor((vh-140)/2))): 164
     const levels=new Map(), gap=stack?15:small?20:base?24:29, step=height+(stack?30:base?Math.min(98,Math.max(65,(vh-2*height)*.38)):90)
     const pos=new Map()
@@ -108,8 +108,13 @@ export function mountTree(ctx) {
       const line=groups.sort((a,b)=>a.x-b.x).flatMap(g=>g.group)
       const n=stack?2:line.length
       const span=n*width+(n-1)*gap
-      maxWidth=Math.max(maxWidth,span)
-      line.forEach((id,i)=>pos.set(id,{x:-span/2+(width+gap)*(i%n),y:(rowIndex+Math.floor(i/n))*step}))
+      let offset=0
+      if(small&&!base&&mode==='near'&&line.includes(active)&&other(active).length===1){
+        const i=line.indexOf(active),j=line.indexOf(other(active)[0])
+        if(j>=0&&Math.abs(i-j)===1)offset=(n-1-i-j)*(width+gap)/2
+      }
+      maxWidth=Math.max(maxWidth,span+2*Math.abs(offset))
+      line.forEach((id,i)=>pos.set(id,{x:offset-span/2+(width+gap)*(i%n),y:(rowIndex+Math.floor(i/n))*step}))
       rowIndex+=Math.ceil(line.length/n)
     }
     return {pos,span:maxWidth,high:(rowIndex-1)*step+height,stack,step,base}
@@ -182,7 +187,7 @@ export function mountTree(ctx) {
       const date=years(a)
       const expand=children(id).some(x=>!pos.has(x))&&mode==='near'
       cards+=`<div class="leaf ${a.gender==='f'?'woman':''} ${active===id?'active':''} ${stack?'narrow':''} ${height<146?'short':''}" style="width:${width}px;height:${height}px;left:${q.x}px;top:${q.y}px">
-        <button class="sheet" data-card="${html(id)}" aria-label="Открыть карточку. ${html(a.name)} ${date}">
+        <button class="sheet" data-card="${html(id)}" aria-label="Открыть карточку. ${html(a.name)} ${date} ${html(role)}">
         <span class="seal" aria-hidden="true">${html(initials(a))}</span>
         <span class="given">${html(names.given)}</span>
         <span class="surname">${html(names.family)}</span>
@@ -215,7 +220,7 @@ export function mountTree(ctx) {
     if(reset)scale=layout.base?Math.min(1,(vw-10)/layout.span,(vh-23)/layout.high):1
     const q=layout.pos.get(active)
     tx=vw/2;ty=vh/2-(layout.high*scale)/2-10
-    if(layout.span*scale>vw-5)tx-=scale*(q.x+width/2)
+    if(layout.span*scale>vw-5 && !(mode==='near'&&q.x*scale>=-vw/2&&(q.x+width)*scale<=vw/2)) tx-=scale*(q.x+width/2)
     if(layout.high*scale>vh-5)ty=vh/2-scale*(q.y+height/2)
     if(layout.base&&vw>900)ty-=Math.min(32,Math.max(0,(vh-layout.high-100)*.22))
     transform()
