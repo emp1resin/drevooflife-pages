@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Семейное древо · Наша семья</title>
+<meta name="theme-color" content="#fcf9ef">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="oak.svg">
+<link rel="preload" href="literata-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="book.css">
+</head>
+<body data-page="index">
+<a href="#content" class="skip">К содержанию</a>
+<header class="mast">
+ <a class="brand" href="./"><img src="oak.svg" width="50" height="50" alt="">Наша семья</a>
+ <nav aria-label="Семейный архив">
+  <a href="./" data-page="index">Древо</a>
+  <a href="people.html" data-page="people">Люди</a>
+  <a href="stories.html" data-page="stories">Истории</a>
+  <a href="questions.html" data-page="questions">Вопросы<span> семье</span></a>
+ </nav>
+ <div class="tools">
+  <button id="find" aria-label="Поиск по имени"><i data-icon="search"></i><span>Поиск по имени</span></button>
+  <button id="identify" class="primary"><i data-icon="person"></i><span>Найти себя</span></button>
+ </div>
+</header>
+<main id="content" tabindex="-1">
+ <p class="wait" role="status">Открываем семейный архив…</p>
+ <noscript>Для показа родственных связей включите JavaScript в браузере.</noscript>
+</main>
+<dialog id="dialog" aria-labelledby="modalHeading"><div id="inside"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="main.js"></script>
+</body></html>
